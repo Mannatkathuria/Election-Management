@@ -1,0 +1,17 @@
+{
+  "name": "pre-election-verification-prototype",
+  "version": "1.0.0",
+  "description": "Academic prototype: pre-election online elector verification platform (shifts identity/record verification from polling day to the pre-election period).",
+  "main": "server.js",
+    "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "connect-redis": "^9.0.0",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "redis": "^6.2.1"
+  }
+}

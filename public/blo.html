@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BLO Portal — Pre-Election Verification</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5L10 17L19 7" stroke="#F4EFE4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="brand-text"><div class="eyebrow">Booth Level Officer</div><h1>BLO Portal</h1></div>
+    </div>
+    <nav><a href="/login.html" id="logoutLink" style="color:rgba(244,239,228,.8);">Sign out</a></nav>
+  </header>
+  <div class="shell">
+    <aside>
+      <div class="card" style="padding:1.2rem;">
+        <div class="small">Signed in as</div>
+        <div class="mono" id="whoAmI">—</div>
+      </div>
+    </aside>
+    <main id="bloRoot"><div id="loadingMsg" class="card"><p class="small">Loading your dashboard…</p></div></main>
+  </div>
+  <script>
+    "use strict";
+    function apiGet(url) { return fetch(url).then(function(r){return r.json();}); }
+    function apiPost(url, body) {
+      return fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body||{}) }).then(function(r){return r.json();});
+    }
+    var root = document.getElementById("bloRoot");
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+    // Queue ids (REG-#### / PEV-####) are server-generated, but treat them as
+    // untrusted text everywhere they reach HTML or JS string contexts.
+    function escId(s) { return esc(s).replace(/"/g, "&quot;"); }
+    function fmtSeconds(s) { return s==null||Number.isNaN(s) ? "—" : s.toFixed(1)+"s"; }
+    function pct(n) { return n==null ? "—" : (n*100).toFixed(0)+"%"; }
+    function rowPair(label, value) { return "<tr><td>"+label+"</td><td class=\"mono\">"+value+"</td></tr>"; }
+
+    function renderMetrics(m) {
+      if (!m) return "<div class=\"card\"><h3>Stage 8 — Performance evaluation</h3><p class=\"small\">No data yet — complete some verifications or log a baseline time.</p></div>";
+      return "<div class=\"card\"><h3>Stage 8 — Performance evaluation</h3><hr class=\"divider\" />"
+        + "<table class=\"record-table\"><tbody>"
+        + rowPair("Manual baseline", (m.baseline.n||0)+" sample(s)")
+        + rowPair("Baseline mean", fmtSeconds(m.baseline.meanSeconds))
+        + rowPair("Baseline median", fmtSeconds(m.baseline.medianSeconds))
+        + rowPair("Baseline p95", fmtSeconds(m.baseline.p95Seconds))
+        + "</tbody></table>"
+        + "<table class=\"record-table\" style=\"margin-top:1rem;\"><tbody>"
+        + rowPair("Proposed workflow", (m.proposed.n||0)+" run(s)")
+        + rowPair("Proposed mean", fmtSeconds(m.proposed.meanSeconds))
+        + rowPair("Proposed median", fmtSeconds(m.proposed.medianSeconds))
+        + rowPair("Proposed p95", fmtSeconds(m.proposed.p95Seconds))
+        + rowPair("Manual interventions / 100", m.proposed.manualInterventionsPer100!=null?m.proposed.manualInterventionsPer100.toFixed(1):" — ")
+        + rowPair("Verification success rate", pct(m.proposed.verificationSuccessRatePct!=null?m.proposed.verificationSuccessRatePct/100:null))
+        + "</tbody></table>"
+        + "<table class=\"record-table\" style=\"margin-top:1rem;\"><tbody>"
+        + rowPair("Finalized runs", m.counts.total||0)
+        + rowPair("  · Verified", m.counts.verified||0)
+        + rowPair("  · BLO review", m.counts.bloReview||0)
+        + rowPair("  · Rejected", m.counts.rejected||0)
+        + "</tbody></table></div>";
+    }
+
+    function renderQueue(items) {
+      if (!items || !items.length) return "<div class=\"card\"><h3>BLO review queue</h3><p class=\"small\">The queue is empty — nothing is awaiting your review.</p></div>";
+      var html = "<div class=\"card\"><h3>BLO review queue ("+items.length+")</h3><hr class=\"divider\" />";
+      items.forEach(function(item) {
+        var rec = item.record || {};
+        var title, detail;
+        if (item.kind === "registration") {
+          title = "Registration "+esc(item.id);
+          detail = (rec.name||"—")+" · mobile "+(rec.mobile||"—")+" · "+(rec.status||"");
+        } else {
+          title = "Verification "+esc(item.id);
+          detail = "Elector "+(rec.username||"—")+(rec.epic?" · EPIC "+rec.epic:"")+" · "+(rec.status||"");
+        }
+        var reasonParts = [];
+        if (item.reason) {
+          if (item.reason.reasons && Array.isArray(item.reason.reasons)) reasonParts = item.reason.reasons;
+          else if (item.reason.reason) reasonParts = [item.reason.reason];
+        }
+        html += "<div style=\"margin-bottom:1rem;\">";
+        html += "<div class=\"mono\">"+title+"</div>";
+        html += "<div class=\"small\" style=\"color:var(--slate);\">"+detail+"</div>";
+        if (reasonParts.length) html += "<div class=\"small\">"+reasonParts.map(function(r){return "• "+r;}).join("<br/>")+"</div>";
+        html += "</div>";
+      });
+      html += "<p class=\"small\">Use the decision panel below, or click a queue item's action directly.</p></div>";
+      return html;
+    }
+
+    async function loadDashboard() {
+      document.getElementById("loadingMsg").style.display = "none";
+      var metricsEl, queueEl, verificationsEl;
+      try {
+        var m = await apiGet("/api/blo/metrics");
+        metricsEl = renderMetrics(m);
+      } catch (e) { metricsEl = "<p class=\"bad\">Could not load metrics.</p>"; }
+      try {
+        var q = await apiGet("/api/blo/queue");
+        queueEl = renderQueue(q.items || []);
+      } catch (e) { queueEl = "<p class=\"bad\">Could not load the queue.</p>"; }
+      try {
+        var v = await apiGet("/api/blo/verifications");
+        var vrows = (v.records || []).map(function(r){
+          return "<tr><td>"+r.ref+"</td><td>"+(r.username||"—")+"</td><td>"+(r.status||" — ")+"</td><td>"+(r.finalizedAt?new Date(r.finalizedAt).toLocaleString():" — ")+"</td></tr>";
+        });
+        verificationsEl = "<div class=\"card\"><h3>Reviewed verifications</h3><hr class=\"divider\" />"
+          + "<table class=\"record-table\"><thead><tr><th>Ref</th><th>User</th><th>Status</th><th>Closed</th></tr></thead><tbody>"
+          + vrows.join("") + "</tbody></table></div>";
+      } catch (e) { verificationsEl = "<p class=\"bad\">Could not load reviewed runs.</p>"; }
+
+      root.innerHTML = "<div class=\"card\"><h2>BLO / research dashboard</h2>"
+        + "<p class=\"hint\">Field decisions plus Stage 8 evaluation of the proposed workflow.</p></div>"
+        + metricsEl
+        + "<div class=\"card\"><h3>Log a manual baseline time</h3><hr class=\"divider\" />"
+        + "<p class=\"hint\">Time the same check performed manually (no platform) to compare against the proposed workflow.</p>"
+        + "<div class=\"field\"><label>Duration (seconds)</label><input id=\"baselineSecs\" type=\"number\" min=\"1\" step=\"1\" placeholder=\"e.g. 120\" /></div>"
+        + "<div class=\"field\"><label>Label</label><input id=\"baselineLabel\" placeholder=\"e.g. Booth 14\" /></div>"
+        + "<div class=\"actions\"><button class=\"btn-primary\" id=\"logBaseline\">Log baseline sample</button></div></div>"
+        + queueEl
+        + "<div class=\"card\"><h3>Decision panel</h3><hr class=\"divider\" /><p class=\"small\">Act on a queue item by ref/id.</p>"
+        + "<table class=\"record-table\"><tbody>"
+        + "<tr><td>Queue item</td><td><input id=\"decId\" placeholder=\"e.g. REG-1001 or PEV-1001\" /></td></tr>"
+        + "<tr><td>Type</td><td><select id=\"decType\"><option value=\"registration\">Registration</option><option value=\"verification\">Verification</option></select></td></tr>"
+        + "<tr><td>Action</td><td><select id=\"decAction\"><option value=\"approve\">Approve</option><option value=\"reject\">Reject</option><option value=\"cleared\">Cleared (verify)</option><option value=\"rejected\">Rejected (verify)</option></select></td></tr>"
+        + "<tr><td>Note / reason</td><td><input id=\"decNote\" placeholder=\"Required when rejecting\" /></td></tr>"
+        + "</tbody><tbody><tr><td colspan=\"2\"><div class=\"actions\"><button class=\"btn-primary\" id=\"decideBtn\">Apply decision</button></div></td></tr></tbody>"
+        + "</table></div>"
+        + verificationsEl
+        + "<div class=\"card\"><button class=\"btn-secondary\" id=\"refreshBtn\">Refresh</button></div>";
+
+      var logBtn = document.getElementById("logBaseline");
+      logBtn && logBtn.addEventListener("click", async function() {
+        var secs = parseFloat(document.getElementById("baselineSecs").value);
+        var label = (document.getElementById("baselineLabel").value || "Manual verification").trim();
+        if (!secs || secs <= 0) { alert("Enter a positive number of seconds."); return; }
+        var res = await apiPost("/api/blo/baseline", { durationSeconds: secs, label: label });
+        if (res.error) alert("Could not log baseline: " + res.error); else alert("Baseline sample logged.");
+      });
+      var decBtn = document.getElementById("decideBtn");
+      decBtn && decBtn.addEventListener("click", async function() {
+        var id = document.getElementById("decId").value.trim();
+        var type = document.getElementById("decType").value;
+        var action = document.getElementById("decAction").value;
+        var note = document.getElementById("decNote").value.trim();
+        if (!id) { alert("Enter a queue item id (REG-#### or PEV-####)."); return; }
+        var path, body;
+        if (type === "registration") {
+          path = "/api/blo/registrations/" + encodeURIComponent(id) + "/decision";
+          body = { decision: action === "approve" ? "approve" : "reject", note: note };
+        } else {
+          path = "/api/blo/verifications/" + encodeURIComponent(id) + "/decision";
+          body = { resolution: action === "approve" ? "cleared" : "rejected", note: note };
+        }
+        if ((action === "reject" || action === "rejected") && !note) { alert("A reason is required when rejecting."); return; }
+        var res = await apiPost(path, body);
+        if (res.error) alert("Decision rejected: " + res.error); else { alert("Decision applied."); loadDashboard(); }
+      });
+      document.getElementById("refreshBtn").addEventListener("click", loadDashboard);
+    }
+
+    document.getElementById("logoutLink").addEventListener("click", async function(e) {
+      e.preventDefault();
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login.html";
+    });
+
+    (async function boot() {
+      try {
+        var info = await apiGet("/api/auth/me");
+        document.getElementById("whoAmI").textContent = (info.user && info.user.displayName) || (info.user && info.user.username) || "—";
+      } catch (e) {
+        window.location.href = "/login.html?next=/blo.html"; return;
+      }
+      await loadDashboard();
+    })();
+  </script>
+</body>
+</html>

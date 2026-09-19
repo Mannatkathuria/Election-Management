@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ECI Portal — Pre-Election Verification</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5L10 17L19 7" stroke="#F4EFE4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="brand-text"><div class="eyebrow">Electoral Commission</div><h1>ECI Portal</h1></div>
+    </div>
+    <nav><a href="/login.html" id="logoutLink" style="color:rgba(244,239,228,.8);">Sign out</a></nav>
+  </header>
+  <div class="shell">
+    <aside>
+      <div class="card" style="padding:1.2rem;">
+        <div class="small">Signed in as</div>
+        <div class="mono" id="whoAmI">—</div>
+      </div>
+    </aside>
+    <main id="eciRoot"><div id="loadingMsg" class="card"><p class="small">Loading overview…</p></div></main>
+  </div>
+  <script>
+    "use strict";
+    function apiGet(url) { return fetch(url).then(function(r){return r.json();}); }
+    function apiPost(url, body) {
+      return fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body||{}) }).then(function(r){return r.json();});
+    }
+    var root = document.getElementById("eciRoot");
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+    function rowPair(label, value) { return "<tr><td>"+esc(label)+"</td><td class=\"mono\">"+esc(value)+"</td></tr>"; }
+
+    // ---- Overview dashboard payload ----
+    function renderOverview(o) {
+      if (!o) return "<p class=\"bad\">Could not load overview.</p>";
+      var rc = o.counts.registrations;
+      var uv = o.counts.verifications;
+      var byRole = o.counts.users && o.counts.users.byRole || {};
+      return "<div class=\"card\"><h3>Commission overview</h3><hr class=\"divider\" />"
+        + "<table class=\"record-table\"><tbody>"
+        + "<tr><td>Electoral roll size</td><td class=\"mono\">"+o.counts.roll+"</td></tr>"
+        + "<tr><td>Total accounts</td><td class=\"mono\">"+o.counts.users.total+"</td></tr>"
+        + rowPair("  · Electors (voter)", byRole.voter||0)
+        + rowPair("  · BLOs", byRole.blo||0)
+        + rowPair("  · ECI officers", byRole.eci||0)
+        + "<tr><td>Registrations</td><td class=\"mono\">"+rc.total+"</td></tr>"
+        + rowPair("  · Pending BLO", rc.pending_blo||0)
+        + rowPair("  · Pending ECI", rc.pending_eci||0)
+        + rowPair("  · Approved", rc.approved||0)
+        + rowPair("  · Rejected", rc.rejected||0)
+        + "<tr><td>Verifications</td><td class=\"mono\">"+uv.total+"</td></tr>"
+        + rowPair("  · Verified", uv.verified||0)
+        + rowPair("  · BLO review", uv.bloReview||0)
+        + rowPair("  · Rejected", uv.rejected||0)
+        + "</tbody></table></div>";
+    }
+
+    // ---- Roll browser ----
+    // API shape: { electors: { total, items } }. Accept a bare array too so a
+    // future paginated response keeps rendering instead of going blank.
+    function normalizeRoll(roll) {
+      roll = roll || {};
+      var e = roll.electors;
+      if (Array.isArray(e)) return { items: e, total: roll.total != null ? roll.total : e.length };
+      return { items: (e && e.items) || roll.items || [], total: (e && e.total != null ? e.total : roll.total) || 0 };
+    }
+    function renderRoll(roll, search) {
+      var norm = normalizeRoll(roll);
+      var items = norm.items;
+      var total = norm.total;
+      // Escape the search term: it is reflected into the input's value attr.
+      var html = "<div class=\"card\"><h3>Electoral roll ("+total+" records)</h3><hr class=\"divider\" />"
+        + "<div class=\"actions\" style=\"margin-bottom:.6rem;\"><input id=\"seedCount\" type=\"number\" min=\"1\" max=\"200\" value=\"12\" style=\"max-width:120px;\" /> <button class=\"btn-secondary\" id=\"seedBtn\">Seed dummy electors</button></div>"
+        + "<div class=\"field\"><input id=\"rollSearch\" placeholder=\"Search by EPIC, name, mobile, booth…\" value=\""+esc(search||"")+"\" /><button class=\"btn-secondary\" id=\"rollSearchBtn\" style=\"margin-top:.5rem;\">Search</button></div>"
+        + "<p class=\"small\">"+items.length+" of "+total+" shown.</p>"
+        + "<table class=\"record-table\"><thead><tr><th>EPIC</th><th>Name</th><th>Relative</th><th>Mobile</th><th>Constituency</th></tr></thead><tbody>";
+      items.forEach(function(e){
+        html += "<tr><td class=\"mono\">"+esc(e.epic||"\u2014")+"</td><td>"+esc(e.name||"\u2014")+"</td><td>"+esc(e.relative||"\u2014")+"</td><td class=\"mono\">"+esc(e.mobile||"\u2014")+"</td><td>"+esc(e.constituency||"\u2014")+"</td></tr>";
+      });
+      html += "</tbody></table></div>";
+      return html;
+    }
+  
+    // ---- Registrations pipeline ----
+    function renderRegistrations(regs) {
+      var html = "<div class=\"card\"><h3>Registration pipeline</h3><hr class=\"divider\" />"
+        + "<p class=\"small\">"+regs.length+" application(s).</p>"
+        + "<table class=\"record-table\"><thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Submitted</th></tr></thead><tbody>";
+      regs.forEach(function(r){
+        html += "<tr data-id=\""+r.id+"\"><td class=\"mono\">"+r.id+"</td><td>"+(r.name||" — ")+"</td><td>"+(r.status||" — ")+"</td><td>"+(r.createdAt?new Date(r.createdAt).toLocaleString():" — ")+"</td></tr>";
+      });
+      html += "</tbody></table></div>";
+      return html;
+    }
+
+    // ---- Audit trail ----
+    function renderAudit(entries) {
+      var html = "<div class=\"card\"><h3>Audit trail</h3><hr class=\"divider\" /><p class=\"small\">"+entries.length+" recent entries (newest first).</p>";
+      html += "<table class=\"record-table\"><thead><tr><th>When</th><th>Actor</th><th>Action</th></tr></thead><tbody>";
+      entries.forEach(function(e){
+        html += "<tr><td class=\"mono\">"+(new Date(e.at).toLocaleString())+"</td><td>"+(e.actor||"system")+"</td><td>"+(e.action||" — ")+"</td></tr>";
+      });
+      html += "</tbody></table></div>";
+      return html;
+    }
+
+    async function loadDashboard() {
+      document.getElementById("loadingMsg").style.display = "none";
+      var parts = await Promise.allSettled([
+        apiGet("/api/eci/overview"),
+        apiGet("/api/eci/registrations"),
+        apiGet("/api/eci/roll?search=&limit=100"),
+        apiGet("/api/eci/audit?limit=200"),
+      ]);
+      var overview = parts[0].status === "fulfilled" ? parts[0].value : null;
+      var regs = parts[1].status === "fulfilled" ? parts[1].value : { registrations: [] };
+      var roll = parts[2].status === "fulfilled" ? parts[2].value : { electors: { items: [], total: 0 } };
+      var audit = parts[3].status === "fulfilled" ? parts[3].value : { entries: [] };
+
+      root.innerHTML = renderOverview(overview)
+        + renderRoll(roll, "")
+        + renderRegistrations(regs.registrations || [])
+        + renderAudit(audit.entries || []);
+
+      // Wire up interactive controls
+      var seedBtn = document.getElementById("seedBtn");
+      seedBtn && seedBtn.addEventListener("click", async function() {
+        var n = Math.min(Math.max(parseInt(document.getElementById("seedCount").value) || 12, 1), 200);
+        var res = await apiPost("/api/eci/roll/seed", { count: n });
+        if (res.error) alert("Seed failed: " + res.error); else alert("Added "+res.added+" electors. Total: "+res.total+".");
+      });
+      var rollSearchBtn = document.getElementById("rollSearchBtn");
+      rollSearchBtn && rollSearchBtn.addEventListener("click", async function() {
+        var term = document.getElementById("rollSearch").value.trim();
+        var res = await apiGet("/api/eci/roll?search=" + encodeURIComponent(term) + "&limit=100");
+        if (res.electors) root.innerHTML = renderRoll(res, term) + renderOverview(overview) + renderRegistrations(regs.registrations || []) + renderAudit(audit.entries || []);
+      });
+      // Registration decision rows
+      document.querySelectorAll("#eciRoot table.record-table tbody tr[data-id]").forEach(function(row){
+        var id = row.getAttribute("data-id");
+        // only attach once
+        if (row.querySelector(".decide")) return;
+        var cell = document.createElement("td");
+        cell.innerHTML = "<select id=\"act_"+id+"\"><option value=\"approve\">Approve</option><option value=\"reject\">Reject</option></select> "
+          + "<input id=\"note_"+id+"\" placeholder=\"reason if rejecting\" style=\"width:auto;display:inline-block;margin-left:.4rem;\">"
+          + "<button class=\"btn-primary decide\" style=\"margin-left:.4rem;\">Apply</button>";
+        row.appendChild(cell);
+        row.querySelector(".decide").addEventListener("click", async function() {
+          var decision = row.querySelector("#act_"+id).value;
+          var note = row.querySelector("#note_"+id).value.trim();
+          if (decision === "reject" && !note) { alert("A reason is required when rejecting."); return; }
+          var res = await apiPost("/api/eci/registrations/" + encodeURIComponent(id) + "/decision", { decision: decision, note: note });
+          if (res.error) alert("Decision rejected: " + res.error);
+          else { alert("Decision applied."); loadDashboard(); }
+        });
+      });
+    }
+
+    document.getElementById("logoutLink").addEventListener("click", async function(e) {
+      e.preventDefault();
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login.html";
+    });
+
+    (async function boot() {
+      try {
+        var info = await apiGet("/api/auth/me");
+        document.getElementById("whoAmI").textContent = (info.user && info.user.displayName) || (info.user && info.user.username) || "—";
+        if (!info.user || info.user.role !== "eci") { window.location.href = "/login.html?next=/eci.html"; return; }
+      } catch (e) { window.location.href = "/login.html?next=/eci.html"; return; }
+      await loadDashboard();
+    })();
+  </script>
+</body>
+</html>

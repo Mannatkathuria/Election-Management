@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in — Pre-Election Verification</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <div class="card" style="max-width:420px; margin: 3rem auto;">
+      <div class="brand" style="justify-content:center; margin-bottom:1rem;">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5L10 17L19 7" stroke="#F4EFE4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="brand-text">
+          <div class="eyebrow">Academic prototype · not an ECI system</div>
+          <h1>Pre-Election Verification</h1>
+        </div>
+      </div>
+
+      <h2 style="margin-bottom:.3rem;">Sign in</h2>
+      <p class="small">Enter your account credentials to continue.</p>
+
+      <div id="errorBox" style="display:none; color:#B0402A; margin:1rem 0;"></div>
+
+      <form id="loginForm" autocomplete="off">
+        <div class="field">
+          <label>Username</label>
+          <input id="username" type="text" placeholder="e.g. voter1" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="password" type="password" placeholder="dev-only password" autocomplete="off" />
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn-primary" id="loginBtn">Sign in</button>
+        </div>
+      </form>
+
+      <hr class="divider" />
+      <div class="small" style="color:var(--slate);">
+        <strong>Demo accounts (development only):</strong>
+        <table class="match-list" style="margin-top:.6rem;">
+          <tr><td><span class="mono">voter1</span></td><td style="padding-left:1rem;">voter-pass-1 · Elector flow</td></tr>
+          <tr><td><span class="mono">blo1</span></td><td style="padding-left:1rem;">blo-pass-1 · BLO / research dashboard</td></tr>
+          <tr><td><span class="mono">eci1</span></td><td style="padding-left:1rem;">eci-pass-1 · ECI oversight portal</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var params = new URLSearchParams(window.location.search);
+      var next = params.get("next") || "/";
+      if (next === "/" && window.location.pathname !== "/login.html" && window.location.pathname !== "/login") {
+        next = window.location.pathname;
+      }
+
+      document.getElementById("loginForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        var box = document.getElementById("errorBox");
+        var btn = document.getElementById("loginBtn");
+        box.style.display = "none";
+        box.textContent = "";
+        btn.disabled = true;
+        btn.textContent = "Signing in…";
+
+        try {
+          var res = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: document.getElementById("username").value.trim(),
+              password: document.getElementById("password").value,
+            }),
+          });
+          var data = await res.json();
+          if (!res.ok) {
+            box.style.display = "block";
+            box.textContent = data.error || "Invalid username or password";
+            return;
+          }
+          // Prefer the redirect the server calculated; fall back to ?next=.
+          window.location.href = data.redirectTo || next;
+        } catch (err) {
+          box.style.display = "block";
+          box.textContent = "Could not reach the server. Is it running?";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Sign in";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

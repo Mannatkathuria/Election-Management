@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pre-Election Verification · Prototype</title>
+<link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5L10 17L19 7" stroke="#F4EFE4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="brand-text">
+      <div class="eyebrow">Academic prototype · not an ECI system</div>
+      <h1>Pre-Election Verification</h1>
+    </div>
+  </div>
+    <nav>
+    <a href="/">Elector flow</a>
+    <a href="/blo.html">BLO portal</a>
+    <a href="/eci.html">ECI portal</a>
+    <a href="/login.html" id="logoutLink" style="color:rgba(244,239,228,.8);">Sign out</a>
+  </nav>
+</header>
+
+<div class="shell">
+
+  <!-- Stepper rail -->
+  <aside>
+    <div class="card" style="padding:1.2rem 1.2rem 0.4rem;">
+      <div class="stepper" id="stepper"></div>
+    </div>
+    <div class="card" style="margin-top:1.25rem;">
+      <div class="small">Elapsed time this session</div>
+      <div class="timer-pill" id="timerPill" style="margin-top:.5rem; display:inline-block;">00:00</div>
+      <p class="hint">Measured from the start of Stage 1 to the final classification, for comparison against the manual baseline logged on the dashboard.</p>
+    </div>
+  </aside>
+
+  <!-- Main stage content -->
+  <main id="stageRoot"></main>
+
+</div>
+
+<!-- Vendored face-api build + on-device engine. Served locally so the page
+     still runs with no build step and no network access. -->
+<script src="/vendor/face-api/face-api.js"></script>
+<script src="/js/face-engine.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
